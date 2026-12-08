@@ -71,9 +71,12 @@ def verify(client):
     assert h.get("ContentType")=="application/pdf"
     response=client.get_object(Bucket=BUCKET,Key=KEY)
     digest=hashlib.sha256();n=0
-    with response["Body"] as body:
+    body=response["Body"]
+    try:
         for chunk in body.iter_chunks(chunk_size=8*1024*1024):
             digest.update(chunk);n+=len(chunk)
+    finally:
+        body.close()
     assert n==SIZE and digest.hexdigest()==EXPECTED,"Full R2 readback mismatch"
     report["readback_bytes"]=n
     report["readback_sha256"]=digest.hexdigest()

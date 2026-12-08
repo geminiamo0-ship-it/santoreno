@@ -1,0 +1,79 @@
+name: First Aid 2026 v3.6 — Drive archive audit (metadata only)
+
+# Isolated feature-branch audit. No deploy, R2 upload, AI Search, or published book files.
+on:
+  push:
+    branches:
+      - feat/first-aid-drive-audit-20261208
+    paths:
+      - .github/workflows/first-aid-drive-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-aid-2026-gdrive-audit
+  cancel-in-progress: false
+
+jobs:
+  download-and-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      SOURCE_ARCHIVE: ${{ runner.temp }}/first_aid_output_full_v3_6.zip
+      REPORT_DIR: ${{ runner.temp }}/first-aid-audit-reports
+      DRIVE_FILE_ID: "1FZo8u7AlRo6itBrnI4CDR0tt3ezq5MpT"
+    steps:
+      - name: Checkout audit branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install downloader
+        run: python -m pip install --disable-pip-version-check "gdown==5.2.0"
+
+      - name: Download 707 MB public Drive archive to temporary runner storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import gdown, os, pathlib, sys
+          dest = pathlib.Path(os.environ["SOURCE_ARCHIVE"])
+          result = gdown.download(
+              id=os.environ["DRIVE_FILE_ID"],
+              output=str(dest),
+              quiet=False,
+          )
+          if not result or not dest.is_file():
+              sys.exit("Google Drive download failed")
+          print("Downloaded archive bytes:", dest.stat().st_size)
+          PY
+
+      - name: Verify exact file checksum and audit ZIP central directory and CRC
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/audit_first_aid_drive_archive.py
+          cat "$REPORT_DIR/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store metadata-only report (never source content)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-aid-v3-6-archive-audit
+          path: ${{ runner.temp }}/first-aid-audit-reports/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove temporary licensed source
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$SOURCE_ARCHIVE"
+          rm -rf "$REPORT_DIR"

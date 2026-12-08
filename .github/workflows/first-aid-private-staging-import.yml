@@ -1,0 +1,66 @@
+name: First Aid 2026 v3.6 private staging import
+
+# Isolated staging only. Source files stay on the runner and in private R2.
+on:
+  push:
+    branches:
+      - feat/first-aid-drive-audit-20261208
+    paths:
+      - .github/workflows/first-aid-private-staging-import.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-aid-2026-private-staging-import
+  cancel-in-progress: false
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DRIVE_FILE_ID: "1FZo8u7AlRo6itBrnI4CDR0tt3ezq5MpT"
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      AI_SEARCH_R2_SERVICE_TOKEN_ID: ${{ secrets.AI_SEARCH_R2_SERVICE_TOKEN_ID }}
+    steps:
+      - name: Checkout audit branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure temporary paths
+        run: |
+          echo "SOURCE_ARCHIVE=$RUNNER_TEMP/first_aid_output_full_v3_6.zip" >> "$GITHUB_ENV"
+          echo "REPORT_DIR=$RUNNER_TEMP/first-aid-transfer-report" >> "$GITHUB_ENV"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install downloader and API client
+        run: python -m pip install --disable-pip-version-check "gdown==5.2.0" "requests==2.32.5"
+      - name: Download approved Drive archive
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import gdown, os, pathlib
+          dest = pathlib.Path(os.environ["SOURCE_ARCHIVE"])
+          assert gdown.download(id=os.environ["DRIVE_FILE_ID"], output=str(dest), quiet=False)
+          assert dest.is_file() and dest.stat().st_size == 707453560
+          PY
+      - name: Transfer exact manifest-verified documents and assets privately
+        run: python -u scripts/upload_first_aid_staging.py
+      - name: Retain aggregate transfer report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-aid-private-staging-transfer
+          path: ${{ env.REPORT_DIR }}/staging_transfer.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Delete temporary archive
+        if: always()
+        run: |
+          rm -f "$SOURCE_ARCHIVE"
+          rm -rf "$REPORT_DIR"

@@ -21,14 +21,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     env:
-      SOURCE_ARCHIVE: ${{ runner.temp }}/first_aid_output_full_v3_6.zip
-      REPORT_DIR: ${{ runner.temp }}/first-aid-audit-reports
       DRIVE_FILE_ID: "1FZo8u7AlRo6itBrnI4CDR0tt3ezq5MpT"
     steps:
       - name: Checkout audit branch
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Configure runner-local temporary paths
+        shell: bash
+        run: |
+          echo "SOURCE_ARCHIVE=$RUNNER_TEMP/first_aid_output_full_v3_6.zip" >> "$GITHUB_ENV"
+          echo "REPORT_DIR=$RUNNER_TEMP/first-aid-audit-reports" >> "$GITHUB_ENV"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -67,7 +71,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: first-aid-v3-6-archive-audit
-          path: ${{ runner.temp }}/first-aid-audit-reports/
+          path: ${{ env.REPORT_DIR }}/
           if-no-files-found: error
           retention-days: 7
 

@@ -1,0 +1,44 @@
+name: First Aid original PDF private asset import
+on:
+  push:
+    branches:
+      - feat/first-aid-drive-audit-20261208
+    paths:
+      - .github/workflows/first-aid-original-pdf-import.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: first-aid-original-pdf-private-import
+  cancel-in-progress: false
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure report path
+        run: echo "REPORT_PATH=$RUNNER_TEMP/first-aid-pdf-transfer.json" >> "$GITHUB_ENV"
+      - name: Install verified transfer dependencies
+        run: python -m pip install --disable-pip-version-check "gdown==5.2.0" "requests==2.32.5" "boto3==1.40.11" "pypdf==6.0.0"
+      - name: Validate source and upload via private multipart S3
+        run: python -u scripts/upload_first_aid_original_pdf.py
+      - name: Retain aggregate report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-aid-original-pdf-transfer-report
+          path: ${{ env.REPORT_PATH }}
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Cleanup temporary source
+        if: always()
+        run: rm -f "$RUNNER_TEMP/first-aid-original.pdf" "$REPORT_PATH"
